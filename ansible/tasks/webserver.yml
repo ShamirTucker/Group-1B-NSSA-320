@@ -1,0 +1,165 @@
+---
+- name: Webserver playbook
+  hosts: webserver
+
+  tasks:
+    - name: Add inventory hosts to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '.*\s{{ item }}$'
+        line: "{{ hostvars[item]['ansible_default_ipv4']['address'] }} {{ item }}"
+        state: present
+      loop: "{{ groups['all'] }}"
+
+
+    - name: Install LAMP stack and PHP extensions
+      ansible.builtin.package:
+        name:
+          - httpd
+          - php
+          - php-mysqlnd
+          - php-fpm
+          - php-gd
+          - php-xml
+          - php-mbstring
+          - tar
+        state: present
+      notify: Restart Web Services
+
+    - name: Enable HTTPd and PHP-FPM
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - httpd
+        - php-fpm
+
+    - name: Allow HTTP and HTTPS on firewall
+      ansible.posix.firewalld:
+        service: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop:
+        - http
+        - https
+
+    - name: Allow Apache to connect to remote database
+      ansible.posix.seboolean:
+        name: httpd_can_network_connect_db
+        state: true
+        persistent: true
+      when:
+        - ansible_selinux is defined
+        - ansible_selinux.status == "enabled"
+
+    - name: Ensure WordPress group exists
+      ansible.builtin.group:
+        name: "{{ wp_group }}"
+        system: true
+        state: present
+
+    - name: Create dedicated WordPress user
+      ansible.builtin.user:
+        name: "{{ wp_user }}"
+        group: "{{ wp_group }}"
+        system: true
+        create_home: true
+        shell: /sbin/nologin
+        state: present
+
+    - name: Add apache user to WordPress group
+      ansible.builtin.user:
+        name: apache
+        groups: "{{ wp_group }}"
+        append: true
+      notify: Restart Web Services
+
+    - name: Create Wordpress Dir
+      ansible.builtin.file:
+        path: "{{ wp_path }}"
+        state: directory
+        owner: "{{ wp_user }}"
+        group: "{{ wp_group }}"
+        mode: "2775"
+
+    - name: Configure Apache VirtualHost for WordPress
+      ansible.builtin.copy:
+        dest: /etc/httpd/conf.d/wordpress.conf
+        mode: "0644"
+        content: |
+          <VirtualHost *:80>
+              ServerName {{ inventory_hostname }}
+              DocumentRoot {{ wp_path }}
+              DirectoryIndex index.php index.html
+
+              <Directory {{ wp_path }}>
+                  Options FollowSymLinks
+                  AllowOverride All
+                  Require all granted
+              </Directory>
+          </VirtualHost>
+      notify: Restart Web Services
+      
+    - name: Install WP-CLI
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+        dest: /usr/local/bin/wp
+        mode: "0755"
+
+    - name: Check if Wordpress config already exists
+      ansible.builtin.stat:
+        path: "{{ wp_path }}/wp-config.php"
+      register: wp_installed
+
+    - name: Download WordPress Core Files
+      ansible.builtin.command:
+        cmd: >
+          /usr/bin/php -d memory_limit=512M /usr/local/bin/wp core download
+          --path="{{ wp_path }}"
+          --locale="{{ wp_locale }}"
+          --force
+      become_user: "{{ wp_user }}"
+      environment:
+        WP_CLI_CACHE_DIR: /tmp/.wp-cli
+      when: not wp_installed.stat.exists
+
+    - name: Deploy wp-config.php.j2
+      ansible.builtin.template:
+        src: wp-config.php.j2
+        dest: "{{ wp_path }}/wp-config.php"
+        owner: "{{ wp_user }}"
+        group: "{{ wp_group }}"
+        mode: "0640"
+
+    - name: Check if WordPress site is already installed in database
+      ansible.builtin.command:
+        cmd: /usr/local/bin/wp core is-installed --path="{{ wp_path }}"
+      become_user: "{{ wp_user }}"
+      register: wp_db_installed
+      failed_when: false
+      changed_when: false
+
+    - name: Complete WordPress site installation
+      ansible.builtin.command:
+        cmd: >
+          /usr/local/bin/wp core install
+          --path="{{ wp_path }}"
+          --url="http://{{ inventory_hostname }}"
+          --title="{{ wp_title }}"
+          --admin_user="{{ wp_admin_user }}"
+          --admin_password="{{ wp_admin_password }}"
+          --admin_email="{{ wp_admin_email }}"
+          --skip-email
+      become_user: "{{ wp_user }}"
+      when: wp_db_installed.rc != 0
+
+  handlers:
+    - name: Restart Web Services
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - httpd
+        - php-fpm

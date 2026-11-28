@@ -1,0 +1,26 @@
+<?php
+define( 'DB_NAME', '{{ db_name }}' );
+define( 'DB_USER', '{{ db_user }}' );
+define( 'DB_PASSWORD', '{{ db_password }}' );
+define( 'DB_HOST', '{{ groups["dbserver"][0] }}' );
+define( 'DB_CHARSET', 'utf8mb4' );
+define( 'DB_COLLATE', '' );
+
+define( 'AUTH_KEY',         'put-your-unique-phrase-here-1' );
+define( 'SECURE_AUTH_KEY',  'put-your-unique-phrase-here-2' );
+define( 'LOGGED_IN_KEY',    'put-your-unique-phrase-here-3' );
+define( 'NONCE_KEY',        'put-your-unique-phrase-here-4' );
+define( 'AUTH_SALT',        'put-your-unique-phrase-here-5' );
+define( 'SECURE_AUTH_SALT', 'put-your-unique-phrase-here-6' );
+define( 'LOGGED_IN_SALT',   'put-your-unique-phrase-here-7' );
+define( 'NONCE_SALT',       'put-your-unique-phrase-here-8' );
+
+$table_prefix = 'wp_';
+
+define( 'WP_DEBUG', false );
+
+if ( ! defined( 'ABSPATH' ) ) {
+    define( 'ABSPATH', __DIR__ . '/' );
+}
+
+require_once ABSPATH . 'wp-settings.php';

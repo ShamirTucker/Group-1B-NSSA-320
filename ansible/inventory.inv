@@ -1,0 +1,5 @@
+[webserver]
+ansible1
+
+[dbserver]
+ansible2

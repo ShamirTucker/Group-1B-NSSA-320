@@ -1,0 +1,57 @@
+---
+- name: dbserver playbook
+  hosts: dbserver
+
+  tasks:
+    - name: Install sql & prerequisites
+      ansible.builtin.package:
+        name:
+          - python3-PyMySQL
+          - mariadb-server
+          - mariadb
+        state: present
+
+    - name: Configure MariaDB to listen on all interfaces
+      ansible.builtin.lineinfile:
+        path: /etc/my.cnf.d/mariadb-server.cnf
+        insertafter: '^\[mysqld\]'
+        regexp: '^#?bind-address\s*='
+        line: 'bind-address = 0.0.0.0'
+      notify: Restart MariaDB
+
+    - name: Enable and Start MariaDB
+      ansible.builtin.service:
+        name: mariadb
+        state: started
+        enabled: true
+
+    - name: Apply MariaDB network bind configuration immediately
+      ansible.builtin.meta: flush_handlers
+
+    - name: Allow MySQL/MariaDB through firewall
+      ansible.posix.firewalld:
+        service: mysql
+        permanent: true
+        immediate: true
+        state: enabled
+
+    - name: Create Wordpress db
+      community.mysql.mysql_db:
+        name: "{{ db_name }}"
+        state: present
+        login_unix_socket: /var/lib/mysql/mysql.sock
+
+    - name: Create Wordpress db user
+      community.mysql.mysql_user:
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        host: "%"
+        priv: "{{ db_name }}.*:ALL"
+        state: present
+        login_unix_socket: /var/lib/mysql/mysql.sock
+
+  handlers:
+    - name: Restart MariaDB
+      ansible.builtin.service:
+        name: mariadb
+        state: restarted

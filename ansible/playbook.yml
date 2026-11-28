@@ -1,0 +1,6 @@
+---
+- name: Deploy WordPress Database
+  ansible.builtin.import_playbook: ./tasks/dbserver.yml
+
+- name: Deploy WordPress Webserver
+  ansible.builtin.import_playbook: ./tasks/webserver.yml
